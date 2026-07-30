@@ -154,7 +154,7 @@ def show():
     window = cmds.window(
         WINDOW_NAME,
         title="{0}  ·  v{1}".format(PLUGIN_NAME, PLUGIN_VERSION),
-        sizeable=False,
+        sizeable=True,
         widthHeight=(WINDOW_WIDTH, 440),
         backgroundColor=COLORS["background"],
     )
