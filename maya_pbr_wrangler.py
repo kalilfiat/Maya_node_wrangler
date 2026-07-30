@@ -7,6 +7,7 @@ Arnold aiStandardSurface material using the maps it can identify.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 import re
 
@@ -15,7 +16,21 @@ import maya.mel as mel
 
 
 PLUGIN_NAME = "Maya PBR Wrangler"
+PLUGIN_VERSION = "1.1.0"
 WINDOW_NAME = "mayaPbrWranglerWindow"
+WINDOW_WIDTH = 430
+
+COLORS = {
+    "background": (0.105, 0.118, 0.133),
+    "panel": (0.145, 0.16, 0.18),
+    "panel_alt": (0.18, 0.20, 0.22),
+    "accent": (0.05, 0.55, 0.72),
+    "secondary": (0.24, 0.27, 0.30),
+    "disabled": (0.16, 0.17, 0.18),
+}
+
+_UI = {}
+_LAST_TEXTURE_DIRECTORY = None
 
 
 MAP_RULES = {
@@ -135,44 +150,223 @@ def show():
     if cmds.window(WINDOW_NAME, exists=True):
         cmds.deleteUI(WINDOW_NAME)
 
+    _UI.clear()
     window = cmds.window(
         WINDOW_NAME,
-        title=PLUGIN_NAME,
+        title="{0}  ·  v{1}".format(PLUGIN_NAME, PLUGIN_VERSION),
         sizeable=False,
-        widthHeight=(360, 190),
+        widthHeight=(WINDOW_WIDTH, 440),
+        backgroundColor=COLORS["background"],
     )
-    cmds.columnLayout(adjustableColumn=True, rowSpacing=10, columnAttach=("both", 12))
+
+    root = cmds.columnLayout(
+        adjustableColumn=True,
+        rowSpacing=0,
+        columnAttach=("both", 0),
+        backgroundColor=COLORS["background"],
+    )
+
+    _build_header()
+    _build_selection_panel()
+    _build_action_panel()
+    _build_supported_maps_panel()
+
+    cmds.setParent(root)
+    cmds.separator(height=10, style="none")
     cmds.text(
-        label="Selecciona un objeto, elige tus mapas PBR y Maya conectara lo que reconozca.",
-        align="left",
-        wordWrap=True,
-        height=42,
+        label="Arnold  ·  aiStandardSurface  ·  Un solo paso, un solo Undo",
+        align="center",
+        height=22,
+        font="smallPlainLabelFont",
     )
-    cmds.separator(height=8, style="in")
-    cmds.button(
-        label="Crear material Arnold nuevo y aplicar texturas",
-        height=38,
+
+    cmds.scriptJob(event=("SelectionChanged", _refresh_selection_ui), parent=window)
+    cmds.showWindow(window)
+    _refresh_selection_ui()
+
+
+def _build_header():
+    cmds.frameLayout(
+        labelVisible=False,
+        borderVisible=False,
+        marginWidth=18,
+        marginHeight=15,
+        backgroundColor=COLORS["panel"],
+    )
+    cmds.columnLayout(adjustableColumn=True, rowSpacing=3)
+    cmds.text(
+        label="MAYA  PBR WRANGLER",
+        align="left",
+        height=28,
+        font="boldLabelFont",
+    )
+    cmds.text(
+        label="Creá redes PBR para Arnold con la velocidad de Node Wrangler.",
+        align="left",
+        height=20,
+        font="smallPlainLabelFont",
+    )
+    cmds.setParent("..")
+    cmds.setParent("..")
+
+
+def _build_selection_panel():
+    cmds.separator(height=10, style="none")
+    cmds.frameLayout(
+        labelVisible=False,
+        borderVisible=False,
+        marginWidth=14,
+        marginHeight=11,
+        backgroundColor=COLORS["panel_alt"],
+    )
+    cmds.columnLayout(adjustableColumn=True, rowSpacing=4)
+    cmds.text(
+        label="SELECCIÓN",
+        align="left",
+        height=18,
+        font="smallBoldLabelFont",
+    )
+    _UI["selection_title"] = cmds.text(
+        label="Ningún mesh seleccionado",
+        align="left",
+        height=22,
+        font="boldLabelFont",
+    )
+    _UI["selection_detail"] = cmds.text(
+        label="Seleccioná uno o más objetos para comenzar.",
+        align="left",
+        height=20,
+        font="smallPlainLabelFont",
+    )
+    cmds.setParent("..")
+    cmds.setParent("..")
+
+
+def _build_action_panel():
+    cmds.separator(height=10, style="none")
+    cmds.frameLayout(
+        labelVisible=False,
+        borderVisible=False,
+        marginWidth=14,
+        marginHeight=12,
+        backgroundColor=COLORS["panel"],
+    )
+    cmds.columnLayout(adjustableColumn=True, rowSpacing=8)
+    cmds.text(
+        label="ELEGÍ UNA ACCIÓN",
+        align="left",
+        height=18,
+        font="smallBoldLabelFont",
+    )
+    _UI["create_button"] = cmds.iconTextButton(
+        style="textOnly",
+        label="CREAR MATERIAL + CONECTAR TEXTURAS",
+        height=44,
+        backgroundColor=COLORS["accent"],
+        annotation="Crea un aiStandardSurface, conecta los mapas detectados y lo asigna a la selección.",
         command=lambda *_: create_material_from_selected_textures(),
     )
-    cmds.button(
-        label="Aplicar/cambiar texturas en el material del objeto",
+    _UI["update_button"] = cmds.iconTextButton(
+        style="textOnly",
+        label="ACTUALIZAR MATERIAL EXISTENTE",
         height=38,
+        backgroundColor=COLORS["secondary"],
+        annotation="Conecta o reemplaza mapas en el material Arnold del primer objeto seleccionado.",
         command=lambda *_: update_existing_material_from_selected_textures(),
     )
-    cmds.separator(height=8, style="none")
     cmds.text(
-        label="Soporta Base Color, Roughness, Metalness, Normal, Displace/Height, AO, Emission y Opacity.",
+        label="Después del clic, seleccioná todos los mapas del set en el explorador.",
         align="left",
         wordWrap=True,
-        height=36,
+        height=30,
+        font="smallPlainLabelFont",
     )
-    cmds.showWindow(window)
+    cmds.setParent("..")
+    cmds.setParent("..")
+
+
+def _build_supported_maps_panel():
+    cmds.separator(height=10, style="none")
+    cmds.frameLayout(
+        label="  MAPAS COMPATIBLES",
+        collapsable=True,
+        collapse=True,
+        borderVisible=True,
+        marginWidth=12,
+        marginHeight=8,
+        backgroundColor=COLORS["panel"],
+    )
+    cmds.text(
+        label=(
+            "Base Color  ·  AO  ·  Roughness  ·  Gloss  ·  Metallic  ·  Specular\n"
+            "Normal  ·  Bump  ·  Height / Displacement  ·  Transmission\n"
+            "Emission  ·  Alpha / Opacity  ·  Subsurface Color"
+        ),
+        align="left",
+        wordWrap=True,
+        height=54,
+        font="smallPlainLabelFont",
+    )
+    cmds.setParent("..")
+
+
+def _refresh_selection_ui(*_):
+    """Keep selection feedback and action availability in sync with Maya."""
+    selection = _selected_mesh_transforms()
+    create_enabled = bool(selection)
+    update_enabled = False
+
+    if selection:
+        count = len(selection)
+        label = "1 mesh listo" if count == 1 else "{0} meshes listos".format(count)
+        short_names = [_short_node_name(node) for node in selection[:3]]
+        detail = ", ".join(short_names)
+        if count > 3:
+            detail += "  +{0} más".format(count - 3)
+
+        material, _ = _material_from_object(selection[0])
+        if material and _is_supported_material(material):
+            detail += "  ·  Material: {0}".format(_short_node_name(material))
+            update_enabled = True
+        elif material:
+            detail += "  ·  Material no compatible"
+        else:
+            detail += "  ·  Sin material Arnold"
+    else:
+        label = "Ningún mesh seleccionado"
+        detail = "Seleccioná uno o más objetos para comenzar."
+
+    if _ui_control_exists(_UI.get("selection_title")):
+        cmds.text(_UI["selection_title"], edit=True, label=label)
+    if _ui_control_exists(_UI.get("selection_detail")):
+        cmds.text(_UI["selection_detail"], edit=True, label=detail)
+    if _ui_control_exists(_UI.get("create_button")):
+        cmds.iconTextButton(
+            _UI["create_button"],
+            edit=True,
+            enable=create_enabled,
+            backgroundColor=COLORS["accent"] if create_enabled else COLORS["disabled"],
+        )
+    if _ui_control_exists(_UI.get("update_button")):
+        cmds.iconTextButton(
+            _UI["update_button"],
+            edit=True,
+            enable=update_enabled,
+            backgroundColor=COLORS["secondary"] if update_enabled else COLORS["disabled"],
+        )
+
+
+def _ui_control_exists(control):
+    return bool(control and cmds.control(control, exists=True))
 
 
 def create_material_from_selected_textures():
     selection = _selected_mesh_transforms()
     if not selection:
-        _warn("Selecciona al menos un objeto mesh antes de crear el material.")
+        _warn("Seleccioná al menos un objeto mesh antes de crear el material.")
+        return
+
+    if not _ensure_mtoa_loaded():
         return
 
     texture_paths = _pick_texture_files()
@@ -181,25 +375,40 @@ def create_material_from_selected_textures():
 
     maps = _classify_texture_paths(texture_paths)
     if not maps:
-        _warn("No pude reconocer ningun mapa por nombre de archivo.")
+        _warn("No pude reconocer ningún mapa por nombre de archivo.")
         return
 
-    material, shading_group = _create_ai_standard_surface()
-    _connect_maps_to_material(material, shading_group, maps)
-    cmds.sets(selection, edit=True, forceElement=shading_group)
-    _info("Material creado y aplicado: {0}".format(material))
+    try:
+        with _undo_chunk("Create PBR material"):
+            material, shading_group = _create_ai_standard_surface(selection[0])
+            _connect_maps_to_material(material, shading_group, maps)
+            cmds.sets(selection, edit=True, forceElement=shading_group)
+    except RuntimeError as error:
+        _warn("No se pudo crear el material: {0}".format(error))
+        return
+
+    _success(
+        "Material {0} creado · {1}".format(
+            _short_node_name(material),
+            _map_summary(maps),
+        )
+    )
+    _refresh_selection_ui()
 
 
 def update_existing_material_from_selected_textures():
     selection = _selected_mesh_transforms()
     if not selection:
-        _warn("Selecciona un objeto mesh con material asignado.")
+        _warn("Seleccioná un objeto mesh con material asignado.")
         return
 
     material, shading_group = _material_from_object(selection[0])
     if not material or not shading_group:
         _warn("El objeto seleccionado no tiene un material compatible asignado.")
         return
+    if not _is_supported_material(material):
+        _warn("El material debe ser aiStandardSurface o standardSurface.")
+        return
 
     texture_paths = _pick_texture_files()
     if not texture_paths:
@@ -207,11 +416,22 @@ def update_existing_material_from_selected_textures():
 
     maps = _classify_texture_paths(texture_paths)
     if not maps:
-        _warn("No pude reconocer ningun mapa por nombre de archivo.")
+        _warn("No pude reconocer ningún mapa por nombre de archivo.")
         return
 
-    _connect_maps_to_material(material, shading_group, maps)
-    _info("Texturas aplicadas al material existente: {0}".format(material))
+    try:
+        with _undo_chunk("Update PBR material"):
+            _connect_maps_to_material(material, shading_group, maps)
+    except RuntimeError as error:
+        _warn("No se pudo actualizar el material: {0}".format(error))
+        return
+
+    _success(
+        "Material {0} actualizado · {1}".format(
+            _short_node_name(material),
+            _map_summary(maps),
+        )
+    )
 
 
 def _selected_mesh_transforms():
@@ -226,18 +446,30 @@ def _selected_mesh_transforms():
 
 
 def _pick_texture_files():
+    global _LAST_TEXTURE_DIRECTORY
+
     filters = "Image Files (*.exr *.tx *.tif *.tiff *.png *.jpg *.jpeg *.tga *.bmp);;All Files (*.*)"
-    return cmds.fileDialog2(
-        caption="Selecciona mapas PBR",
-        fileMode=4,
-        fileFilter=filters,
-        okCaption="Cargar",
-    ) or []
+    dialog_options = {
+        "caption": "Seleccioná todos los mapas del set PBR",
+        "fileMode": 4,
+        "fileFilter": filters,
+        "okCaption": "Conectar texturas",
+    }
+    if _LAST_TEXTURE_DIRECTORY and os.path.isdir(_LAST_TEXTURE_DIRECTORY):
+        dialog_options["startingDirectory"] = _LAST_TEXTURE_DIRECTORY
+
+    paths = cmds.fileDialog2(**dialog_options) or []
+    if paths:
+        _LAST_TEXTURE_DIRECTORY = os.path.dirname(paths[0])
+    return paths
 
 
-def _create_ai_standard_surface():
-    _ensure_mtoa_loaded()
-    material = cmds.shadingNode("aiStandardSurface", asShader=True, name="PBR_Arnold_MAT")
+def _create_ai_standard_surface(transform=None):
+    material_name = "PBR_Arnold_MAT"
+    if transform:
+        material_name = "{0}_PBR_MAT".format(_safe_node_name(_short_node_name(transform)))
+
+    material = cmds.shadingNode("aiStandardSurface", asShader=True, name=material_name)
     shading_group = cmds.sets(
         renderable=True,
         noSurfaceShader=True,
@@ -256,11 +488,20 @@ def _material_from_object(transform):
     if not shading_groups:
         return None, None
 
-    shading_group = shading_groups[0]
-    materials = cmds.listConnections("{0}.surfaceShader".format(shading_group), source=True, destination=False) or []
-    if not materials:
-        return None, None
-    return materials[0], shading_group
+    candidates = []
+    for shading_group in list(dict.fromkeys(shading_groups)):
+        materials = cmds.listConnections(
+            "{0}.surfaceShader".format(shading_group),
+            source=True,
+            destination=False,
+        ) or []
+        for material in materials:
+            candidates.append((material, shading_group))
+
+    for material, shading_group in candidates:
+        if _is_supported_material(material):
+            return material, shading_group
+    return candidates[0] if candidates else (None, None)
 
 
 def _connect_maps_to_material(material, shading_group, maps):
@@ -281,7 +522,7 @@ def _connect_maps_to_material(material, shading_group, maps):
     if "roughness" in maps:
         _connect_attr(_file_out_alpha(maps["roughness"], "roughness"), material, ("specularRoughness", "roughness"))
 
-    if "gloss" in maps:
+    elif "gloss" in maps:
         reverse = cmds.shadingNode("reverse", asUtility=True, name="{0}_gloss_to_roughness".format(material))
         cmds.connectAttr(_file_out_alpha(maps["gloss"], "gloss"), "{0}.inputX".format(reverse), force=True)
         _connect_attr("{0}.outputX".format(reverse), material, ("specularRoughness", "roughness"))
@@ -397,15 +638,26 @@ def _connect_attr(source_attr, target_node, target_attrs):
 
 
 def _classify_texture_paths(paths):
+    """Assign each texture to its strongest matching map type.
+
+    A file is deliberately used only once. This prevents broad tokens such as
+    ``color`` from making ``asset_subsurface_color`` drive two shader inputs.
+    """
     classified = {}
-    for map_type in NODE_WRANGLER_MATCH_ORDER:
-        rule = MAP_RULES[map_type]
-        tags = set(rule["tags"].split())
-        for texture_path in paths:
-            components = _split_into_node_wrangler_components(os.path.basename(texture_path))
-            if tags.intersection(set(components)):
-                classified[map_type] = texture_path
-                break
+    order = {map_type: index for index, map_type in enumerate(NODE_WRANGLER_MATCH_ORDER)}
+
+    for texture_path in paths:
+        components = set(_split_into_node_wrangler_components(os.path.basename(texture_path)))
+        matches = []
+        for map_type, rule in MAP_RULES.items():
+            matching_tags = components.intersection(rule["tags"].split())
+            if matching_tags:
+                score = sum(len(tag) for tag in matching_tags)
+                matches.append((score, -order[map_type], map_type))
+
+        if matches:
+            map_type = max(matches)[2]
+            classified.setdefault(map_type, texture_path)
     return classified
 
 
@@ -431,11 +683,44 @@ def _set_color_space(file_node, color_space):
 
 def _ensure_mtoa_loaded():
     if cmds.pluginInfo("mtoa", query=True, loaded=True):
-        return
+        return True
     try:
         cmds.loadPlugin("mtoa", quiet=True)
     except RuntimeError:
-        _warn("No pude cargar mtoa/Arnold. Revisa que Arnold este instalado y habilitado.")
+        _warn("No pude cargar mtoa/Arnold. Revisá que Arnold esté instalado y habilitado.")
+        return False
+    return True
+
+
+def _is_supported_material(material):
+    try:
+        return cmds.nodeType(material) in ("aiStandardSurface", "standardSurface")
+    except RuntimeError:
+        return False
+
+
+def _short_node_name(node):
+    return node.rsplit("|", 1)[-1].rsplit(":", 1)[-1]
+
+
+def _safe_node_name(value):
+    safe_name = re.sub(r"[^A-Za-z0-9_]+", "_", value).strip("_")
+    return safe_name or "PBR"
+
+
+def _map_summary(maps):
+    labels = [MAP_RULES[key]["label"] for key in NODE_WRANGLER_MATCH_ORDER if key in maps]
+    noun = "mapa" if len(labels) == 1 else "mapas"
+    return "{0} {1}: {2}".format(len(labels), noun, ", ".join(labels))
+
+
+@contextmanager
+def _undo_chunk(label):
+    cmds.undoInfo(openChunk=True, chunkName="{0}: {1}".format(PLUGIN_NAME, label))
+    try:
+        yield
+    finally:
+        cmds.undoInfo(closeChunk=True)
 
 
 def _warn(message):
@@ -444,6 +729,19 @@ def _warn(message):
 
 def _info(message):
     mel.eval('print "[{0}] {1}\\n"'.format(PLUGIN_NAME, message.replace('"', '\\"')))
+
+
+def _success(message):
+    _info(message)
+    try:
+        cmds.inViewMessage(
+            statusMessage="<hl>{0}</hl>".format(message),
+            position="botCenter",
+            fade=True,
+            fadeStayTime=2200,
+        )
+    except RuntimeError:
+        pass
 
 
 if __name__ == "__main__":

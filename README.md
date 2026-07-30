@@ -1,182 +1,108 @@
-![ImagePreview](./assets/image/MayaPBRWranglerThumbnail.png)
-
----
+![Maya PBR Wrangler](./assets/image/MayaPBRWranglerThumbnail.png)
 
 # Maya PBR Wrangler
 
-PBR material setup tool for Autodesk Maya inspired by Blender’s Node Wrangler workflow.
+A lightweight PBR material setup tool for Autodesk Maya, inspired by Blender's
+Node Wrangler workflow.
 
-This tool automates creation and updating of Arnold materials from selected PBR texture sets, including automatic map detection, proper color space assignment, and shader network setup.
+Select one or more meshes, click once, choose every texture in the set, and the
+tool builds and assigns an Arnold `aiStandardSurface` network automatically.
+It can also update an existing Arnold material without rebuilding it.
 
----
+## Highlights
 
-## Overview
+- One-click material creation and assignment
+- Live selection and material feedback
+- Automatic texture detection from common naming conventions
+- Correct `sRGB` and `Raw` color-space assignment
+- Base Color + Ambient Occlusion multiplication
+- Automatic Gloss-to-Roughness inversion
+- Normal, Bump, and Displacement utility networks
+- Clear in-viewport success feedback
+- One Undo step for the entire setup operation
+- Automatic material names based on the selected mesh
 
-Maya PBR Wrangler helps speed up look development by reducing repetitive manual material setup.
+## Supported maps
 
-With a selected mesh, the tool can:
+| Map | Common filename tokens | Color space |
+| --- | --- | --- |
+| Base Color | `basecolor`, `albedo`, `diffuse`, `color` | sRGB |
+| Ambient Occlusion | `ao`, `ambient`, `occlusion` | Raw |
+| Roughness | `roughness`, `rough`, `rgh` | Raw |
+| Gloss | `gloss`, `glossiness` | Raw |
+| Metallic | `metallic`, `metalness`, `metal` | Raw |
+| Specular | `specular`, `spec` | Raw |
+| Normal | `normal`, `nrm`, `norm` | Raw |
+| Bump | `bump`, `bmp` | Raw |
+| Displacement | `displacement`, `disp`, `height` | Raw |
+| Transmission | `transmission`, `transparency` | Raw |
+| Emission | `emission`, `emissive`, `emit` | sRGB |
+| Alpha | `alpha`, `opacity` | Raw |
+| Subsurface Color | `subsurface`, `sss` | sRGB |
 
-- Create a new Arnold material
-- Update textures on an existing material
-- Auto-detect texture types from naming conventions
-- Connect only provided maps
-- Configure utility nodes automatically
-
-Designed as a lightweight utility for surfacing workflows and faster asset preparation.
-
----
-
-## Features
-
-### Material Creation
-
-- Creates a new `aiStandardSurface`
-- Assigns the material to selected meshes
-- Builds texture connections automatically
-
-### Material Update
-
-- Reuses the object's existing material
-- Replaces or adds texture maps non-destructively
-
-### Automatic PBR Map Detection
-
-Supports parsing of:
-
-- `_`
-- `.`
-- `-`
-- `#`
-
-Supported maps:
-
-- Base Color
-- Roughness
-- Metallic
-- Specular
-- Normal
-- Bump
-- Height / Displacement
-- Ambient Occlusion
-- Transmission
-- Emission
-- Alpha
-- Gloss (auto inverted)
-- Subsurface Color
-
----
-
-## Technical Setup
-
-- Color maps use `sRGB`
-- Data maps use `Raw`
-- Gloss maps are inverted before roughness
-- Displacement network generated automatically
-- Default displacement scale initialized
-
----
+Filename tokens can be separated with underscores, dots, hyphens, or `#`.
+CamelCase names such as `RockBaseColor_4K.png` are supported as well.
 
 ## Installation
 
-1. Copy:
+1. Copy `maya_pbr_wrangler.py` into:
 
-`maya_pbr_wrangler.py`
+   ```text
+   Documents/maya/<version>/plug-ins
+   ```
 
-Into:
+2. In Maya, open **Windows > Settings/Preferences > Plug-in Manager**.
+3. Find and load `maya_pbr_wrangler.py`.
+4. Enable **Auto load** if you want the tool available on every Maya launch.
 
-`Documents/maya/<version>/plug-ins`
-
-2. Open:
-
-`Windows > Settings/Preferences > Plug-in Manager`
-
-3. Load:
-
-`maya_pbr_wrangler.py`
-
-4. Optional:
-
-Enable `Auto Load`
-
----
+The window opens automatically when the plugin loads.
 
 ## Usage
 
-### Create New Material
+### Create a new material
 
-1. Select one or more meshes  
-2. Launch the tool  
-3. Click:
+1. Select one or more mesh objects.
+2. Click **CREATE MATERIAL + CONNECT TEXTURES**.
+3. Select all texture files belonging to the PBR set.
+4. Click **Connect textures**.
 
-`Create Arnold Material and Apply Textures`
+The tool creates an `aiStandardSurface`, builds the detected map network, and
+assigns it to every selected mesh.
 
-4. Choose texture set
+### Update an existing material
 
----
+1. Select a mesh with an `aiStandardSurface` or `standardSurface`.
+2. Click **UPDATE EXISTING MATERIAL**.
+3. Select the new texture files.
 
-### Update Existing Material
+Only detected inputs are updated. Maps that were not selected remain unchanged.
 
-1. Select a mesh with material assigned  
-2. Click:
+## Example texture set
 
-`Apply/Replace Textures on Existing Material`
-
-3. Select texture files
-
-Only detected maps are updated.
-
----
-
-## Example Naming Convention
-
-Recommended:
-
-`wood_basecolor.png`  
-`wood_roughness.png`  
-`wood_metallic.png`  
-`wood_normal.png`  
-`wood_height.exr`  
-`wood_ao.png`
-
-Detection priority:
-
-1. Displacement  
-2. Base Color  
-3. Subsurface Color  
-4. Metallic  
-5. Specular  
-6. Roughness  
-7. Gloss  
-8. Normal  
-9. Bump  
-10. Transmission  
-11. Emission  
-12. Alpha  
-13. Ambient Occlusion
-
----
+```text
+wood_basecolor.png
+wood_roughness.png
+wood_metallic.png
+wood_normal.png
+wood_height.exr
+wood_ao.png
+```
 
 ## Requirements
 
-- Autodesk Maya  
+- Autodesk Maya 2022 or newer
 - Arnold for Maya (`mtoa`)
 
----
+## Development
 
-## Notes
+The filename detection tests run without a Maya installation:
 
-- Only provided maps are connected  
-- Missing maps are ignored safely  
-- Existing materials can be updated without rebuilding  
-- Intended for faster PBR setup, not full lookdev replacement
+```powershell
+python -m unittest discover -s tests -v
+```
 
----
+## Scope
 
-## Use Cases
-
-- Asset surfacing  
-- Prop texturing workflows  
-- Lookdev setup  
-- Batch PBR assignment  
-- Technical art utilities  
-- Faster shader prototyping
+Maya PBR Wrangler is designed for fast shader setup and iteration. It is a
+focused surfacing utility, not a replacement for a full look-development
+pipeline.
